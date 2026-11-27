@@ -8,8 +8,12 @@
  * Environment variables (Vercel → Project → Settings → Environment Variables):
  *   VERCEL_TOKEN    required for Vercel projects  (vercel.com/account/tokens)
  *   VERCEL_TEAM_ID  optional — only if your projects live under a team
- *   GITHUB_TOKEN    optional — raises GitHub's rate limit (read-only, no scopes needed)
- *   GITLAB_TOKEN    optional — only needed for higher GitLab rate limits
+ *   GITLAB_TOKEN    recommended — lets the site list your PRIVATE GitLab projects too
+ *                   (GitLab → Preferences → Access Tokens, scope: read_api)
+ *   GITHUB_TOKEN    optional — includes PRIVATE GitHub repos + higher rate limit
+ *                   (fine-grained token, "All repositories", Metadata: read-only)
+ *   SHOW_PRIVATE    optional — set to "false" to hide private repos even with tokens
+ *   Private repos are shown with their name/description/live app but no code link.
  *   GITHUB_USER / GITLAB_USER  optional — override the usernames below
  *   HIDE_VERCEL     optional — comma-separated Vercel project names to hide
  */
@@ -25,12 +29,13 @@ async function getJSON(url, headers = {}) {
 
 async function fetchGitHub() {
   const headers = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
+  const withPrivate = process.env.GITHUB_TOKEN && process.env.SHOW_PRIVATE !== "false";
+  const base = withPrivate
+    ? "https://api.github.com/user/repos?affiliation=owner&visibility=all"
+    : `https://api.github.com/users/${GITHUB_USER}/repos?type=owner`;
   const out = [];
   for (let page = 1; page <= 3; page++) {
-    const batch = await getJSON(
-      `https://api.github.com/users/${GITHUB_USER}/repos?per_page=100&sort=pushed&page=${page}`,
-      headers
-    );
+    const batch = await getJSON(`${base}&per_page=100&sort=pushed&page=${page}`, headers);
     out.push(...batch);
     if (batch.length < 100) break;
   }
@@ -38,16 +43,18 @@ async function fetchGitHub() {
     key: "github:" + r.full_name, source: "github", name: r.name, desc: r.description || "",
     url: r.html_url, live: r.homepage || "", lang: r.language, stars: r.stargazers_count || 0,
     forks: r.forks_count || 0, topics: r.topics || [], updated: r.pushed_at || r.updated_at,
-    fork: !!r.fork, archived: !!r.archived,
+    fork: !!r.fork, archived: !!r.archived, private: !!r.private,
   }));
 }
 
 async function fetchGitLab() {
   const headers = process.env.GITLAB_TOKEN ? { "PRIVATE-TOKEN": process.env.GITLAB_TOKEN } : {};
-  const list = await getJSON(
-    `https://gitlab.com/api/v4/users/${encodeURIComponent(GITLAB_USER)}/projects?per_page=100&order_by=last_activity_at&visibility=public`,
-    headers
-  );
+  const withPrivate = process.env.GITLAB_TOKEN && process.env.SHOW_PRIVATE !== "false";
+  // With a token: every project you own (public + private). Without: public only.
+  const url = withPrivate
+    ? "https://gitlab.com/api/v4/projects?owned=true&per_page=100&order_by=last_activity_at"
+    : `https://gitlab.com/api/v4/users/${encodeURIComponent(GITLAB_USER)}/projects?per_page=100&order_by=last_activity_at`;
+  const list = await getJSON(url, headers);
   // GitLab's list endpoint has no "language" field — fetch the main language per project (in parallel).
   const langs = await Promise.all(
     list.map((p) =>
@@ -61,6 +68,7 @@ async function fetchGitLab() {
     url: p.web_url, live: "", lang: langs[i], stars: p.star_count || 0, forks: p.forks_count || 0,
     topics: p.topics || p.tag_list || [], updated: p.last_activity_at,
     fork: !!p.forked_from_project, archived: !!p.archived,
+    private: p.visibility !== "public",
   }));
 }
 

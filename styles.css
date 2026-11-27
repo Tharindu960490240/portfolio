@@ -242,6 +242,8 @@ section { padding: clamp(4.5rem, 9vw, 7.5rem) 1.5rem; position: relative; }
 .src { display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.68rem; color: var(--dim); }
 .src svg { width: 13px; height: 13px; fill: currentColor; }
 .src.github { color: #c9d1d9; } .src.gitlab { color: var(--gitlab); } .src.vercel { color: #fff; }
+.badges { display: inline-flex; gap: 0.35rem; align-items: center; }
+.priv-badge { font-family: var(--mono); font-size: 0.64rem; color: var(--muted); border: 1px solid var(--border); padding: 0.12rem 0.5rem; border-radius: 99px; }
 .live-badge {
   display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.64rem; font-weight: 600;
   color: var(--green); background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.25); padding: 0.15rem 0.5rem; border-radius: 99px;

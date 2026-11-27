@@ -14,6 +14,31 @@ const CONFIG = {
   exclude: [],                  // repo names to never show, e.g. ["old-test-repo"]
   pageSize: 9,
   cacheMinutes: 30,
+
+  // Your Vercel deployments. Used when VERCEL_TOKEN isn't set on the server, so the
+  // links always work. With the token set, new Vercel projects are picked up automatically.
+  // Names containing "backend" / "api" / "server" are shown as the API of the same repo.
+  vercelApps: [
+    { name: "hr-frontend",          live: "https://hr-frontend-ten-zeta.vercel.app",           repo: "Tharindu960490240/hr" },
+    { name: "hr-backend",           live: "https://hr-six-sandy.vercel.app",                    repo: "Tharindu960490240/hr" },
+    { name: "portfolio",            live: "https://portfolio-xi-kohl-19.vercel.app",            repo: "Tharindu960490240/portfolio" },
+    { name: "nearvo-frontend",      live: "https://nearvo-frontend.vercel.app",                 repo: "Tharindu960490240/nearvo-frontend" },
+    { name: "nearvo-backend",       live: "https://nearvo-backend.vercel.app",                  repo: "Tharindu960490240/nearvo-backend" },
+    { name: "mui-react-template",   live: "https://mui-react-template-three.vercel.app",        repo: "Tharindu960490240/mui_react_template" },
+    { name: "abacus-playground",    live: "https://abacus-playground-murex.vercel.app",         repo: "Tharindu960490240/abacus-playground" },
+    { name: "esign",                live: "https://esign-mocha.vercel.app",                     repo: "TharinduMadusanka1996/esign" },
+    { name: "esign-backend",        live: "https://esign-backend-five.vercel.app",              repo: "TharinduMadusanka1996/esign" },
+    { name: "tutor-desk-frontend",  live: "https://tutor-desk-frontend.vercel.app",             repo: "Tharindu960490240/tutor_desk_frontend" },
+    { name: "tutor-desk-backend",   live: "https://tutor-desk-backend.vercel.app",              repo: "Tharindu960490240/tutor_desk_backend" },
+    { name: "chess-game",           live: "https://chess-game-tau-six.vercel.app",              repo: "Tharindu960490240/Chess_Game" },
+    { name: "llcc",                 live: "https://llcc-tau.vercel.app",                        repo: "Tharindu960490240/LLCC" },
+    { name: "car-detailing",        live: "https://car-detailing-jet.vercel.app",               repo: "Tharindu960490240/car_detailing" },
+    { name: "afc-frontend",         live: "https://afc-frontend-seven.vercel.app",              repo: "Tharindu960490240/afc_frontend" },
+    { name: "afc-backend",          live: "https://afc-backend.vercel.app",                     repo: "Tharindu960490240/afc_backend" },
+    { name: "cricket-score",        live: "https://cricket-score-khaki.vercel.app",             repo: "Tharindu960490240/cricket-score" },
+    { name: "riverside-cc-website", live: "https://riverside-cc-website.vercel.app",            repo: "Tharindu960490240/riverside_cc_website" },
+    { name: "evandale-panthers",    live: "https://evandale-panthers.vercel.app",               repo: "Tharindu960490240/Evandale-Panthers" },
+  ],
 };
 
 /* ── tiny helpers ──────────────────────────────────────────────── */
@@ -56,7 +81,7 @@ function fromGitHub(r) {
     key: "github:" + r.full_name, source: "github", name: r.name, desc: r.description || "",
     url: r.html_url, live: r.homepage || "", lang: r.language, stars: r.stargazers_count || 0,
     forks: r.forks_count || 0, topics: r.topics || [], updated: r.pushed_at || r.updated_at,
-    fork: !!r.fork, archived: !!r.archived,
+    fork: !!r.fork, archived: !!r.archived, private: !!r.private,
   };
 }
 function fromGitLab(p) {
@@ -64,12 +89,12 @@ function fromGitLab(p) {
     key: "gitlab:" + p.path_with_namespace, source: "gitlab", name: p.name, desc: p.description || "",
     url: p.web_url, live: "", lang: null, stars: p.star_count || 0, forks: p.forks_count || 0,
     topics: p.topics || p.tag_list || [], updated: p.last_activity_at,
-    fork: !!p.forked_from_project, archived: !!p.archived,
+    fork: !!p.forked_from_project, archived: !!p.archived, private: p.visibility && p.visibility !== "public",
   };
 }
 
 /* ── data loading ──────────────────────────────────────────────── */
-const CACHE_KEY = "pf-projects-v2";
+const CACHE_KEY = "pf-projects-v3";
 
 function readCache() {
   try {
@@ -118,33 +143,59 @@ async function loadData() {
   if (cached) return { ...cached, cached: true };
   let data;
   try { data = await fromServer(); } catch { data = await fromBrowser(); }
+  if (!data.vercel || !data.vercel.length) data.vercel = configVercel();
   data.at = new Date().toISOString();
   writeCache(data);
   return data;
 }
 
+function configVercel() {
+  return CONFIG.vercelApps.map((v) => {
+    const [owner, name] = (v.repo || "").split("/");
+    const provider = owner && owner.toLowerCase() === CONFIG.gitlabUser.toLowerCase() ? "gitlab" : "github";
+    return { name: v.name, live: v.live, framework: "", updated: null,
+      repo: name ? { provider, owner, name } : null };
+  });
+}
+
 /* ── merge GitHub + GitLab + Vercel into one list ──────────────── */
+const norm = (x = "") => String(x).toLowerCase().replace(/[-_.\s]/g, "");
+const isApi = (name) => /(^|[-_])(backend|api|server)([-_]|$)/i.test(name);
+
 function merge({ github, gitlab, vercel }) {
-  const skip = new Set(CONFIG.exclude.map((n) => n.toLowerCase()));
-  skip.add(CONFIG.githubUser.toLowerCase()); // profile README repo
+  const skip = new Set(CONFIG.exclude.map(norm));
+  skip.add(norm(CONFIG.githubUser)); // profile README repo
   const items = [...github, ...gitlab].filter(
-    (r) => !skip.has(r.name.toLowerCase()) && !(CONFIG.hideForks && r.fork) && !(CONFIG.hideArchived && r.archived)
+    (r) => !skip.has(norm(r.name)) && !(CONFIG.hideForks && r.fork) && !(CONFIG.hideArchived && r.archived)
   );
 
+  // Group Vercel projects by the repo they deploy from (frontend + backend of one repo → one card).
+  const groups = new Map();
   for (const v of vercel) {
-    const match = v.repo && items.find(
-      (r) => r.source === v.repo.provider && r.name.toLowerCase() === String(v.repo.name).toLowerCase()
-    );
+    if (skip.has(norm(v.name))) continue;
+    const key = norm(v.repo ? v.repo.name : v.name);
+    const g = groups.get(key) || { key, repo: v.repo, name: v.repo ? v.repo.name : v.name, app: "", api: "", framework: "", updated: null };
+    if (isApi(v.name)) g.api = g.api || v.live;
+    else { g.app = g.app || v.live; g.framework = g.framework || v.framework; }
+    if (v.updated && (!g.updated || v.updated > g.updated)) g.updated = v.updated;
+    groups.set(key, g);
+  }
+
+  for (const g of groups.values()) {
+    const same = items.filter((r) => norm(r.name) === g.key);
+    const match = same.find((r) => g.repo && r.source === g.repo.provider) || same[0];
     if (match) {
-      match.live = v.live || match.live;
+      if (g.app) match.live = g.app;
+      if (g.api) match.api = g.api;
       match.onVercel = true;
-      if (v.updated && (!match.updated || v.updated > match.updated)) match.updated = v.updated;
+      if (g.updated && (!match.updated || g.updated > match.updated)) match.updated = g.updated;
     } else {
+      // Repo isn't public (or wasn't returned) — still show the deployed app, without a code link.
+      const what = g.app ? (g.framework ? `${g.framework} app` : "Web app") : "API";
       items.push({
-        key: "vercel:" + v.name, source: "vercel", name: v.name,
-        desc: v.framework ? `${v.framework} app deployed on Vercel.` : "Deployed on Vercel.",
-        url: v.repoUrl || "", live: v.live, lang: null, stars: 0, forks: 0, topics: [],
-        updated: v.updated, onVercel: true,
+        key: "vercel:" + g.key, source: g.repo ? g.repo.provider : "vercel", name: g.name,
+        desc: `${what} deployed on Vercel.`, url: "", live: g.app, api: g.api, lang: null,
+        stars: 0, forks: 0, topics: [], updated: g.updated, onVercel: true,
       });
     }
   }
@@ -157,7 +208,8 @@ const state = { items: [], filter: "all", q: "", sort: "updated", shown: CONFIG.
 
 function card(r, i) {
   const live = safeUrl(r.live);
-  const url = safeUrl(r.url);
+  const api = safeUrl(r.api);
+  const url = r.private ? "" : safeUrl(r.url);
   const srcLabel = { github: "GitHub", gitlab: "GitLab", vercel: "Vercel" }[r.source];
   const topics = (r.topics || []).slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join("");
   const meta = [
@@ -171,23 +223,27 @@ function card(r, i) {
     <article class="repo" style="animation-delay:${Math.min(i, 8) * 40}ms">
       <div class="repo-top">
         <span class="src ${r.source}">${ICONS[r.source]} ${srcLabel}</span>
-        ${live ? `<span class="live-badge"><span class="dot"></span>${r.onVercel ? "Live on Vercel" : "Live"}</span>` : ""}
+        <span class="badges">
+          ${r.private ? `<span class="priv-badge">Private</span>` : ""}
+          ${live || api ? `<span class="live-badge"><span class="dot"></span>${r.onVercel ? "Live on Vercel" : "Live"}</span>` : ""}
+        </span>
       </div>
       <h3>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(pretty(r.name))}</a>` : esc(pretty(r.name))}</h3>
       <p class="${r.desc ? "" : "empty"}">${esc(r.desc || "No description yet.")}</p>
       ${topics ? `<div class="repo-topics">${topics}</div>` : ""}
       <div class="repo-meta">${meta}</div>
-      <div class="repo-links">
+      ${url || api || live ? `<div class="repo-links">
         ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">View code</a>` : ""}
+        ${api ? `<a href="${esc(api)}" target="_blank" rel="noopener">API ↗</a>` : ""}
         ${live ? `<a class="go-live" href="${esc(live)}" target="_blank" rel="noopener">Open app ↗</a>` : ""}
-      </div>
+      </div>` : ""}
     </article>`;
 }
 
 function visible() {
   const q = state.q.toLowerCase();
   let list = state.items.filter((r) => {
-    if (state.filter === "live" && !r.live) return false;
+    if (state.filter === "live" && !r.live && !r.api) return false;
     if (["github", "gitlab"].includes(state.filter) && r.source !== state.filter) return false;
     if (q && !`${r.name} ${r.desc} ${r.lang || ""} ${(r.topics || []).join(" ")}`.toLowerCase().includes(q)) return false;
     return true;
@@ -211,8 +267,8 @@ function render() {
 }
 
 function updateCounts(items, data) {
-  const repos = items.filter((r) => r.source !== "vercel");
-  const live = items.filter((r) => r.live);
+  const repos = items.filter((r) => !r.key.startsWith("vercel:"));
+  const live = items.filter((r) => r.live || r.api);
   const stars = repos.reduce((s, r) => s + (r.stars || 0), 0);
   $("#cAll").textContent = items.length;
   $("#cGithub").textContent = items.filter((r) => r.source === "github").length;
