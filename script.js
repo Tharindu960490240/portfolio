@@ -15,6 +15,12 @@ const CONFIG = {
   pageSize: 9,
   cacheMinutes: 10,            // add ?refresh to the URL to skip the cache
 
+  // Live links you set by hand (repo name → URL). These always win over anything automatic.
+  // Use this for custom domains or apps hosted outside Vercel.
+  links: {
+    unitech: "https://unitechnetworks.com.au",
+  },
+
   // Your Vercel deployments. Used when VERCEL_TOKEN isn't set on the server, so the
   // links always work. With the token set, new Vercel projects are picked up automatically.
   // Names containing "backend" / "api" / "server" are shown as the API of the same repo.
@@ -94,7 +100,7 @@ function fromGitLab(p) {
 }
 
 /* ── data loading ──────────────────────────────────────────────── */
-const CACHE_KEY = "pf-projects-v4"; // bump this to force every visitor to reload
+const CACHE_KEY = "pf-projects-v6"; // bump this to force every visitor to reload
 
 function readCache() {
   try {
@@ -169,6 +175,14 @@ function merge({ github, gitlab, vercel }) {
     (r) => !skip.has(norm(r.name)) && !(CONFIG.hideForks && r.fork) && !(CONFIG.hideArchived && r.archived)
   );
 
+  // Only trust *.vercel.app links that really exist in your Vercel account.
+  // (A repo's GitHub "Website" field can point to a deployment you've since deleted.)
+  const host = (u) => { try { return new URL(safeUrl(u)).host.toLowerCase(); } catch { return ""; } };
+  const realVercel = new Set(vercel.map((v) => host(v.live)));
+  for (const r of items) {
+    if (r.live && /\.vercel\.app$/i.test(host(r.live)) && !realVercel.has(host(r.live))) r.live = "";
+  }
+
   // Group Vercel projects by the repo they deploy from (frontend + backend of one repo → one card).
   const groups = new Map();
   for (const v of vercel) {
@@ -199,6 +213,9 @@ function merge({ github, gitlab, vercel }) {
       });
     }
   }
+  const manual = Object.fromEntries(Object.entries(CONFIG.links || {}).map(([k, v]) => [norm(k), v]));
+  for (const r of items) if (manual[norm(r.name)]) r.live = manual[norm(r.name)];
+
   for (const r of items) {
     if (r.api && String(r.live).replace(/\/+$/, "").toLowerCase() === String(r.api).replace(/\/+$/, "").toLowerCase()) r.live = "";            // backend-only: show "API", not "Open app"
     if (!r.api && r.live && isApi(r.name) && /vercel\.app/i.test(r.live)) { r.api = r.live; r.live = ""; }
