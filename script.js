@@ -13,7 +13,7 @@ const CONFIG = {
   hideArchived: false,
   exclude: [],                  // repo names to never show, e.g. ["old-test-repo"]
   pageSize: 9,
-  cacheMinutes: 30,
+  cacheMinutes: 10,            // add ?refresh to the URL to skip the cache
 
   // Your Vercel deployments. Used when VERCEL_TOKEN isn't set on the server, so the
   // links always work. With the token set, new Vercel projects are picked up automatically.
@@ -94,7 +94,7 @@ function fromGitLab(p) {
 }
 
 /* ── data loading ──────────────────────────────────────────────── */
-const CACHE_KEY = "pf-projects-v3";
+const CACHE_KEY = "pf-projects-v4"; // bump this to force every visitor to reload
 
 function readCache() {
   try {
@@ -139,7 +139,7 @@ async function fromBrowser() {
 }
 
 async function loadData() {
-  const cached = readCache();
+  const cached = new URLSearchParams(location.search).has("refresh") ? null : readCache();
   if (cached) return { ...cached, cached: true };
   let data;
   try { data = await fromServer(); } catch { data = await fromBrowser(); }
@@ -199,7 +199,11 @@ function merge({ github, gitlab, vercel }) {
       });
     }
   }
-  for (const r of items) if (r.live && /vercel\.app/i.test(r.live)) r.onVercel = true;
+  for (const r of items) {
+    if (r.api && String(r.live).replace(/\/+$/, "").toLowerCase() === String(r.api).replace(/\/+$/, "").toLowerCase()) r.live = "";            // backend-only: show "API", not "Open app"
+    if (!r.api && r.live && isApi(r.name) && /vercel\.app/i.test(r.live)) { r.api = r.live; r.live = ""; }
+    if ((r.live || r.api) && /vercel\.app/i.test(r.live || r.api)) r.onVercel = true;
+  }
   return items;
 }
 
@@ -229,7 +233,7 @@ function card(r, i) {
         </span>
       </div>
       <h3>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(pretty(r.name))}</a>` : esc(pretty(r.name))}</h3>
-      <p class="${r.desc ? "" : "empty"}">${esc(r.desc || "No description yet.")}</p>
+      ${r.desc ? `<p>${esc(r.desc)}</p>` : `<p class="empty"></p>`}
       ${topics ? `<div class="repo-topics">${topics}</div>` : ""}
       <div class="repo-meta">${meta}</div>
       ${url || api || live ? `<div class="repo-links">
